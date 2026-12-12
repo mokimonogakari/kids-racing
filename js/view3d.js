@@ -3,6 +3,7 @@
 // Track, car and world builders come from track3d.js / car3d.js / world3d.js; each has a
 // small built-in fallback so this module keeps working while those are missing.
 import * as THREE from 'three';
+import { updateSuspension } from './suspension.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
@@ -317,7 +318,7 @@ export function createView3D(canvas) {
       try { obj = mods.car3d.createCar(model, colorHex(color), number, { quality: st.quality }); } catch (e) { obj = null; }
     }
     if (!obj) obj = fallbackCar(colorHex(color));
-    obj.traverse((o) => { if (o.isMesh) { o.castShadow = true; } });
+    if (!obj.userData.sprung) obj.traverse(o => { if (o.isMesh) o.castShadow = true; });
     return obj;
   }
 
@@ -570,7 +571,9 @@ export function createView3D(canvas) {
         group.add(sp);
       }
       group.visible = false;
-      c.obj.add(group);
+      const pivot = c.obj.userData.sprung;
+      if (pivot) group.position.sub(pivot.position);
+      (pivot || c.obj).add(group);
       c.glow = { group, mat, k: 0 };
     } catch (e) { c.glow = null; }
   }
@@ -697,7 +700,7 @@ export function createView3D(canvas) {
   }
   const _c = new THREE.Color();
 
-  function placeCar(c, z, x, steerIn, speed, braking, dt) {
+  function placeCar(c, z, x, steerIn, speed, braking, dt, road) {
     const tt = toTrack(z, x);
     const f = frameAt(tt.s, tt.x);
     _t.set(f.tan[0], f.tan[1], f.tan[2]).normalize();
@@ -711,9 +714,9 @@ export function createView3D(canvas) {
     // lateral velocity → yaw (car points where it is going) + steering.
     const lat = dt > 0 ? (x - c.lastX) / dt : 0;
     c.lastX = x;
-    const mps = Math.max(1, (speed / SEG) * M_PER_SEG);
+    const mps = Math.max(0, (speed / SEG) * (st.race.course.metersPerSegment || M_PER_SEG));
     const latM = lat * HALF_W; // m/s sideways
-    const yawTarget = clamp(-Math.atan2(latM, mps), -0.5, 0.5);
+    const yawTarget = clamp(-Math.atan2(latM, Math.max(1, mps)), -0.5, 0.5);
     c.yawV += (yawTarget - c.yawV) * damp(10, dt);
     _qy.setFromAxisAngle(_u, c.yawV);
     c.obj.quaternion.copy(_qy.multiply(_q));
@@ -729,7 +732,9 @@ export function createView3D(canvas) {
     const ud = c.obj.userData || {};
     try {
       ud.setSteer?.(-c.steer * 0.42);
-      ud.spin?.(mps * dt);
+      ud.setSuspension?.(updateSuspension(c.suspension ??= {}, mps, c.steer,
+        f.curv || 0, f.bank || 0, braking, road, dt));
+      ud.spin?.(mps * dt, dt);
       ud.setBrake?.(!!braking);
     } catch (e) { /* ignore */ }
     return f;
@@ -742,14 +747,14 @@ export function createView3D(canvas) {
       if (c.src === 'player') {
         const steer = p.steer ?? 0;
         const br = !!(race.braking || p.braking) && race.state !== 'countdown';
-        pf = placeCar(c, p.z, p.x, steer, p.speed || 0, br, dt);
+        pf = placeCar(c, p.z, p.x, steer, p.speed || 0, br, dt, p);
         c.obj.visible = true;
         updateGlow(c, br, dt, true);
       } else {
         const r = race.rivals[c.src];
         if (!r) { c.obj.visible = false; continue; }
         const st2 = clamp((r.x - c.lastX) * 30, -1, 1);
-        placeCar(c, r.z, r.x, st2, r.speed || 0, r.braking, dt);
+        placeCar(c, r.z, r.x, st2, r.speed || 0, r.braking, dt, r);
         c.obj.visible = true;
         updateGlow(c, !!r.braking, dt, c.obj.position.distanceToSquared(camera.position) < 160 * 160);
       }

@@ -814,7 +814,7 @@ export class Renderer {
     const air = airLift(p.air);
     const lift = air * dw * 0.55;
     if (MOD.fx && !this._fxFail && dw > 6) safeCall(MOD.fx.drawSoftShadow, this, x, ry - dw * 0.02, dw * 1.05, dw * 0.22, 0.55);
-    const rot = (typeof p.steer === 'number' ? p.steer : 0) * 0.04;
+    const rot = -(p.steer || 0) * 0.04 * Math.min(1, race.speedPct * 1.5);
     let done = false;
     if (circuit) done = this.drawCar(this.playerCar(race), x, ry, dw, lift, clip, rot, !!race.braking);
     if (!done) {
@@ -1398,11 +1398,15 @@ export class Renderer {
       lift = Math.abs(Math.sin(k * Math.PI * 2)) * w * 0.18 * k;
       rot = Math.sin(k * Math.PI * 4) * 0.12 * k;
     } else if (race.state !== 'countdown') {
-      lift = Math.abs(Math.sin(t * 9)) * w * 0.012 * Math.min(1, race.speedPct) + (p.offroad ? Math.abs(Math.sin(t * 22)) * w * 0.02 : 0);
-      if (p.curb) lift += Math.abs(Math.sin(t * 40)) * w * 0.015;
+      // Travel distance, not wall clock, drives the road texture under the wheels.
+      const pace = Math.min(1, race.speedPct);
+      const ripple = p.offroad ? Math.sin(p.z * .009) * Math.cos(p.z * .015) * .024 :
+        p.curb ? Math.sin(p.z * .014) * .019 : Math.sin(p.z * .003) * .006;
+      lift = Math.abs(ripple) * w * pace;
+      rot += Math.sign(p.x) * ripple * pace;
     }
     const steer = typeof p.steer === 'number' ? p.steer : this.steer || 0;
-    rot += steer * (p.drift ? 0.11 : 0.06);
+    rot -= steer * Math.min(1, race.speedPct * 1.5) * (p.drift ? 0.10 : 0.052);
     if (race.state === 'goal') lift = Math.abs(Math.sin(race.stateTime * 5)) * w * 0.12;
     const air = airLift(p.air);
     if (air > 0) {

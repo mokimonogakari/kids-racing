@@ -167,7 +167,12 @@ export function buildTrack(id) {
       nor[0] * tan[1] - nor[1] * tan[0],
     ];
     const bank = layout.bank * (curvs[i] / maxCurv); // lean into the corner
-    samples[i] = { s: i * ds, pos: at(i).slice(), tan, nor, up, curv: curvs[i], bank };
+    // Bank the shared road samples once. The road mesh, tyre positions and
+    // camera all use the same frame. Right turns lower the right (+x) edge.
+    const cb = Math.cos(bank), sb = Math.sin(bank);
+    const right = nor.map((n,k) => n * cb - up[k] * sb);
+    const normal = up.map((u,k) => u * cb + nor[k] * sb);
+    samples[i] = { s: i * ds, pos: at(i).slice(), tan, nor: right, up: normal, curv: curvs[i], bank };
   }
   const track = { id: layout.id, length, width: layout.width, step: ds, samples };
   cache.set(layout.id, track);
@@ -194,12 +199,9 @@ export function frameAt(track, s, x = 0) {
   const tan = norm(lerp(A.tan, B.tan));
   const nor = norm(lerp(A.nor, B.nor));
   const bank = A.bank + (B.bank - A.bank) * t;
-  // Bank: rotate nor/up around tan; the outer edge rises.
-  const up0 = norm([nor[1] * tan[2] - nor[2] * tan[1], nor[2] * tan[0] - nor[0] * tan[2], nor[0] * tan[1] - nor[1] * tan[0]]);
-  const cb = Math.cos(bank);
-  const sb = Math.sin(bank);
-  const norB = norm([nor[0] * cb + up0[0] * sb, nor[1] * cb + up0[1] * sb, nor[2] * cb + up0[2] * sb]);
-  const upB = norm([up0[0] * cb - nor[0] * sb, up0[1] * cb - nor[1] * sb, up0[2] * cb - nor[2] * sb]);
+  // Restore orthogonality after interpolation, without applying bank again.
+  const upB = norm([nor[1] * tan[2] - nor[2] * tan[1], nor[2] * tan[0] - nor[0] * tan[2], nor[0] * tan[1] - nor[1] * tan[0]]);
+  const norB = norm([tan[1] * upB[2] - tan[2] * upB[1], tan[2] * upB[0] - tan[0] * upB[2], tan[0] * upB[1] - tan[1] * upB[0]]);
   const c = lerp(A.pos, B.pos);
   const half = track.width / 2;
   const pos = [c[0] + norB[0] * x * half, c[1] + norB[1] * x * half, c[2] + norB[2] * x * half];

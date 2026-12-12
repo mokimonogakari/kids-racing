@@ -1163,6 +1163,23 @@ export function createCar(modelId = 'gt', color = '#d3172b', number = 7, opts = 
   }
   if (blurMat) group.traverse((o) => { if (o.material === blurMat) o.castShadow = false; });
 
+  // Only the sprung mass rotates around the centre between the axles.
+  // Wheel hubs and the contact shadow stay in the track frame.
+  const pivot = new THREE.Group();
+  const hubs = new Set(wheels.map(w => w.parent));
+  pivot.position.set(0, model.tyreR, model.wheelbase / 2);
+  for (const part of [...group.children]) {
+    if (hubs.has(part) || part === group.userData.ao) continue;
+    part.position.sub(pivot.position);
+    pivot.add(part);
+  }
+  group.add(pivot);
+  group.userData.sprung = pivot;
+  group.userData.setSuspension = ({ pitch, roll, heave }) => {
+    pivot.rotation.set(pitch, 0, roll);
+    pivot.position.y = model.tyreR + heave;
+  };
+
   // ---- API ----
   let spinAngle = 0;
   let blurLevel = 0;
@@ -1179,13 +1196,14 @@ export function createCar(modelId = 'gt', color = '#d3172b', number = 7, opts = 
     const ang = Math.max(-0.5, Math.min(0.5, a || 0));
     for (const w of frontWheels) w.rotation.y = ang;
   };
-  group.userData.spin = (dist) => {
+  group.userData.spin = (dist, dt = 1 / 60) => {
     const step = (dist || 0) / model.tyreR; // radians this call (usually one frame)
     spinAngle = (spinAngle + step) % (Math.PI * 2);
     for (const s of wheels) s.rotation.x = spinAngle;
     // Above ~0.25 rad/frame the eye can no longer follow spokes: fade to a smeared disc.
-    const target = Math.max(0, Math.min(1, (Math.abs(step) - 0.22) / 0.3));
-    blurLevel += (target - blurLevel) * 0.35;
+    const frameAngle = dt > 0 ? Math.abs(step) / (dt * 60) : 0;
+    const target = Math.max(0, Math.min(1, (frameAngle - 0.22) / 0.3));
+    blurLevel += (target - blurLevel) * (1 - Math.exp(-26 * dt));
     if (blurMat) {
       blurMat.opacity = blurLevel * 0.96;
       blurMat.visible = blurLevel > 0.02;

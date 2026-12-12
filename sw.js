@@ -1,6 +1,6 @@
 // Service worker: caches the app shell so the game works offline.
 // HTML/JS/CSS use network-first (fresh when online), icons cache-first.
-const VERSION = 'buubuu-v11-hard';
+const VERSION = 'buubuu-v12-suspension';
 const SHELL = [
   './',
   './index.html',
@@ -41,6 +41,7 @@ const SHELL = [
   './js/car3d.js',
   './js/world3d.js',
   './js/view3d.js',
+  './js/suspension.js',
   './js/garage3d.js',
   './js/vendor/three.module.js',
   './js/vendor/three.core.js',

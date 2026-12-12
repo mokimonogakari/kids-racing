@@ -27,6 +27,22 @@ test('closed loops of the target length, sampled every metre', () => {
   }
 });
 
+test('vehicles follow the banked mesh and the outside edge rises on both turns', () => {
+  for (const id of TRACK_IDS) {
+    const track = buildTrack(id);
+    for (const sign of [-1, 1]) {
+      const apex = track.samples.reduce((a, b) => sign * a.curv > sign * b.curv ? a : b);
+      const outside = frameAt(track, apex.s, -sign);
+      const inside = frameAt(track, apex.s, sign);
+      assert.ok(outside.pos[1] > inside.pos[1]);
+      for (const x of [-1, 0, .4, 1]) {
+        const mesh = apex.pos.map((p, i) => p + apex.nor[i] * x * track.width / 2);
+        assert.ok(dist(frameAt(track, apex.s, x).pos, mesh) < 1e-7);
+      }
+    }
+  }
+});
+
 test('drivable: no corner tighter than 30 m, no self-crossing, start on a flat straight', () => {
   for (const id of TRACK_IDS) {
     const t = buildTrack(id);
