@@ -10,6 +10,22 @@ function settle(s, key, target, frequency, dt) {
   s[rate] = (velocity - a * frequency * dt) * decay;
 }
 
+// The exact mean of sin(k*z) over the travelled interval. The limit of
+// sin(x)/x at zero also gives a point sample on the first frame of a lap.
+function avgSin(k, mid, half) {
+  const x = k * half;
+  return Math.sin(k * mid) * (x === 0 ? 1 : Math.sin(x) / x);
+}
+
+export function roadBump(prevZ, z, curb, offroad) {
+  if ((!curb && !offroad) || !Number.isFinite(z)) return 0;
+  const half = Number.isFinite(prevZ) && z > prevZ ? (z - prevZ) * .5 : 0;
+  const mid = z - half;
+  if (curb) return .019 * avgSin(.014, mid, half);
+  // sin(.008*z) * cos(.017*z) expanded into two spatial frequencies.
+  return .013 * (avgSin(.025, mid, half) - avgSin(.009, mid, half));
+}
+
 const limit = x => Math.min(1, Math.max(-1, x));
 export function updateSuspension(s, speed, steer, curvature, bank, brake, road, dt) {
   const step = Math.max(0, Math.min(0.1, dt));
@@ -21,9 +37,9 @@ export function updateSuspension(s, speed, steer, curvature, bank, brake, road, 
   const dive = Math.max(brake ? pace * 0.56 : -1, -limit(accel / 12));
   settle(s, 'pitch', dive * 0.023, 14, step);
   settle(s, 'roll', -side * 0.045, 12, step);
-  // Spatial sampling keeps the rumble in phase with the road, even in a replay.
-  const bump = road.curb ? Math.sin(road.z * 0.014) * 0.019 :
-    road.offroad ? Math.sin(road.z * 0.008) * Math.cos(road.z * 0.017) * 0.026 : 0;
+  // Sample the stretch covered by each car since the last rendered frame.
+  const bump = roadBump(s.prevZ, road.z, road.curb, road.offroad);
+  s.prevZ = road.z;
   settle(s, 'heave', pace * bump, 48, step);
   return s;
 }
